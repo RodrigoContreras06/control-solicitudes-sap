@@ -1324,37 +1324,101 @@
             // Si está cerrado o ejecutado, no tiene pendientes activos por rol
             if (req.estadoGestion === "Cerrado / Ejecutado") return [];
 
-            // Enfocamos el análisis en lo que está realmente pendiente/en espera, evitando menciones históricas en observaciones
-            const pendingScope = [
-                req.accionRequerida,
-                req.aprobacionLimcEspecialista,
-                req.radicadoJerarquiaSap,
-                req.estadoGestion
-            ].join(" ").toLowerCase();
+            const actionText = String(req.accionRequerida || "").toLowerCase();
+            const approvalText = String(req.aprobacionLimcEspecialista || "").toLowerCase();
+            const sapText = String(req.radicadoJerarquiaSap || "").toLowerCase();
+            const statusText = String(req.estadoGestion || "").toLowerCase();
 
-            // Limpiamos cláusulas que indiquen que un rol ya completó su parte
-            const cleanedScope = pendingScope
-                .replace(/(revisado|validado|aprobado|alineado|completado|entregado|cerrado)\s+(por|con)\s+(el\s+)?(especialista\s+(mec[aá]nico|el[eé]ctrico)\s+)?(pablo\s+santis|ericson\s+anaya)/g, "")
-                .replace(/levantamiento\s+fotogr[aá]fico\s+completado[^;.]*/g, "");
-
-            const hasWaitSignal = (text, extraPatterns = []) => {
-                const waitRegex = /(pendiente|por\s+definir|por\s+validar|por\s+revisar|por\s+aprobar|seguimiento|validar|validaci[oó]n|revisi[oó]n|aprobar|aprobaci[oó]n|programar|agendar|escalar|enviar|radicar|solicitar|confirmar|espera|bloquead|aclaraci[oó]n)/i;
-                if (waitRegex.test(text)) return true;
-                return extraPatterns.some(rx => rx.test(text));
-            };
+            // Texto combinado de control/espera (excluyendo observaciones históricas)
+            const pendingScope = `${actionText} ${approvalText} ${sapText} ${statusText}`;
 
             const roles = new Set();
 
-            // 1. Especialista Mecánico (Pablo Santis)
-            if (
-                /(pablo\s+santis|especialista\s+mec[aá]nico|aval\s+mec[aá]nico)/i.test(cleanedScope) &&
-                hasWaitSignal(cleanedScope, [
-                    /validaci[oó]n\s+t[eé]cnica\s+(de\s+)?pablo/i,
-                    /seguimiento\s+a\s+la\s+validaci[oó]n\s+t[eé]cnica/i
-                ])
-            ) {
+            // Detectar si el cuello de botella explícito es Seguridad de Procesos / Taller de criticidad
+            const isSegProcesosWait =
+                /(fabi[aá]n\s+jim[eé]nez|seguridad\s+de\s+procesos|hse-fr-425|taller\s+(de\s+)?criticidad|asignaci[oó]n\s+de\s+criticidad)/i.test(pendingScope);
+
+            // 1. Especialista Mecánico (Pablo Santis) — solo si hay espera explícita de su validación/aval
+            const mecExplicitWait =
+                /(validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+|con\s+)?pablo\s+santis|seguimiento\s+a\s+la\s+validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+)?pablo|pendiente\s+(aval|validaci[oó]n|revisi[oó]n)\s+(mec[aá]nic[ao]|pablo\s+santis)|por\s+(validar|revisar|aprobar)\s+.*(mec[aá]nic[ao]|pablo\s+santis))/i.test(pendingScope);
+            const mecAlreadyDone =
+                /(aval\s+mec[aá]nico\s+(listo|aprobado|ok)|revisado\s+y\s+validado\s+t[eé]cnicamente\s+por\s+.*pablo\s+santis)/i.test(pendingScope);
+            if (mecExplicitWait && !mecAlreadyDone) {
                 roles.add("MECANICO");
             }
+
+            // 2. Especialista Eléctrico (Ericson Anaya) — solo si hay espera explícita eléctrica
+            const elecExplicitWait =
+                /(validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+|con\s+)?ericson|revisi[oó]n\s+t[eé]cnica\s+(de\s+)?plantillas|pendiente\s+(validaci[oó]n|revisi[oó]n|aprobaci[oó]n)\s+el[eé]ctric[ao]|por\s+(validar|revisar|aprobar)\s+.*(el[eé]ctric[ao]|ericson\s+anaya)|seguimiento\s+a\s+validaci[oó]n\s+el[eé]ctrica)/i.test(pendingScope);
+            const elecAlreadyDone =
+                /(validaci[oó]n\s+el[eé]ctrica\s+(lista|aprobada|ok)|alineado\s+con\s+especialista\s+el[eé]ctrico\s+ericson\s+anaya)/i.test(pendingScope);
+            if (elecExplicitWait && !elecAlreadyDone && !(isSegProcesosWait && !/plantillas|el[eé]ctric/i.test(actionText))) {
+                roles.add("ELECTRICO");
+            }
+
+            // 3. Especialista Instrumentación / Control
+            if (
+                /(pendiente\s+revisi[oó]n\s+t[eé]cnica|modificar\s+(la\s+)?rutina|hoja\s+de\s+ruta\s+r-ele|instrumentaci[oó]n\s+y\s+control|actuador\s+electrohidr[aá]ulico)/i.test(pendingScope)
+            ) {
+                roles.add("INSTRUMENTACION");
+            }
+
+            // 4. Especialista Medición (Omar Gómez)
+            if (
+                /(pendiente\s+.*medi[cç]i[oó]n|validaci[oó]n\s+.*medi[cç]i[oó]n|omar\s+g[oó]mez.*(pendiente|validar|revisar))/i.test(pendingScope)
+            ) {
+                roles.add("MEDICION");
+            }
+
+            // 5. Ing. Junior de Confiabilidad (Cristian Abril)
+            if (
+                /(cristian\s+abril.*(pendiente|validar|revisar|seguimiento)|pendiente\s+.*cristian\s+abril)/i.test(pendingScope)
+            ) {
+                roles.add("CONF_JR");
+            }
+
+            // 6. Seguridad de Procesos — Confipetrol (Fabián Jiménez)
+            if (isSegProcesosWait) {
+                roles.add("SEG_PROCESOS");
+            }
+
+            // 7. LIME / Cliente Cenit (espera de aprobación o aclaración formal del cliente)
+            const cenitApproverScope = `${statusText} ${approvalText} ${actionText}`;
+            const isCenitWaitingState =
+                req.estadoGestion === "En Aprobación Cliente (Cenit)" ||
+                req.estadoGestion === "Bloqueado / Requiere Aclaración";
+            const mentionsCenitPending =
+                /(pendiente\s+(validaci[oó]n\s*\/\s*)?aprobaci[oó]n\s*(formal\s*)?(de\s+|del\s+)?(cenit|lime)|solicitar\s+aprobaci[oó]n\s+(del\s+)?lime|seguimiento\s+a\s+la\s+aprobaci[oó]n\s+(formal\s+)?de\s+.*cenit|confirmar\s+con\s+edwin\s+grisales)/i.test(cenitApproverScope);
+
+            if (isCenitWaitingState || mentionsCenitPending) {
+                roles.add("LIME_CENIT");
+            }
+
+            // 8. Jerarquía SAP Cenit (espera de radicado o escalamiento efectivo)
+            const alreadySentToSap = /^(radicado|enviado|cargado)\s*#?\s*\d+/i.test(sapText.trim());
+            const sapExplicitWait =
+                req.estadoGestion === "En Gestión Jerarquía SAP" ||
+                (!alreadySentToSap && /(escalar\s+a\s+jerarqu[ií]a\s+sap|pendiente\s+(env[ií]o|aprobaci[oó]n\s+cenit\s+y\s+posterior\s+env[ií]o|radicar)\s+.*jerarqu[ií]a\s+sap)/i.test(pendingScope));
+            if (sapExplicitWait) {
+                roles.add("JERARQUIA_SAP");
+            }
+
+            return Array.from(roles);
+        }
+
+        function getRoleLabels(roleCodes) {
+            const map = {
+                MECANICO: "Esp. Mecánico",
+                ELECTRICO: "Esp. Eléctrico",
+                INSTRUMENTACION: "Instrumentación",
+                MEDICION: "Medición",
+                CONF_JR: "Conf. Junior",
+                SEG_PROCESOS: "Seg. Procesos (CFP)",
+                LIME_CENIT: "LIME / Cenit",
+                JERARQUIA_SAP: "Jerarquía SAP"
+            };
+            return roleCodes.map(c => map[c] || c);
+        }
 
             // 2. Especialista Eléctrico (Ericson Anaya)
             if (
@@ -1523,6 +1587,11 @@
                         </td>
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             ${getStatusBadgeHTML(req.estadoGestion)}
+                            ${(() => {
+                                const labels = getRoleLabels(detectPendingRoles(req));
+                                if (!labels.length) return "";
+                                return `<div class="mt-1.5 flex flex-wrap gap-1 max-w-[220px]">${labels.map(l => `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">Espera: ${escapeHTML(l)}</span>`).join("")}</div>`;
+                            })()}
                         </td>
                         <td class="py-3.5 px-4 max-w-[220px]">
                             <div class="text-xs text-slate-200 truncate" title="${escapeHTML(req.solicitante)}"><span class="text-slate-500">Sol:</span> ${escapeHTML(req.solicitante)}</div>
