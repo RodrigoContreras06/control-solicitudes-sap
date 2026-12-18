@@ -302,6 +302,20 @@
                             <option value="Baja">Baja</option>
                         </select>
                     </div>
+                    <div class="sm:col-span-2 lg:col-span-3">
+                        <label for="filter-role" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Pendiente por Profesional / Rol</label>
+                        <select id="filter-role" onchange="applyFilters()" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
+                            <option value="ALL">Todos los Profesionales / Roles</option>
+                            <option value="MECANICO">Especialista Mecánico (Pablo Santis)</option>
+                            <option value="ELECTRICO">Especialista Eléctrico (Ericson Anaya)</option>
+                            <option value="INSTRUMENTACION">Especialista Instrumentación / Control</option>
+                            <option value="MEDICION">Especialista Medición (Omar Gómez)</option>
+                            <option value="CONF_JR">Ing. Junior de Confiabilidad (Cristian Abril)</option>
+                            <option value="SEG_PROCESOS">Seguridad de Procesos — Confipetrol (Fabián Jiménez)</option>
+                            <option value="LIME_CENIT">LIME / Cliente Cenit (Juan Carlos Padilla / Andrés Montesino / Edwin Grisales / Miguel Cerpa)</option>
+                            <option value="JERARQUIA_SAP">Jerarquía SAP Cenit</option>
+                        </select>
+                    </div>
                 </div>
 
                 <!-- Quick Status Pill Filters -->
@@ -603,7 +617,7 @@
          * y guardar en GitHub, cualquier celular o compañero que abra el dashboard
          * cargará los datos en vivo automáticamente sin tener que configurar nada.
          */
-        const DEFAULT_SHEET_CSV_URL = "";
+        const DEFAULT_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS5DnygjHPGqt4GmoQHJPCLLtqMDyO5aRnHbc5n1Zrhs77jviKIMrX2qnGbH2NoQ3xEotYLBf5ScmsM/pub?gid=0&single=true&output=csv";
 
         const DEMO_REQUESTS = [
             {
@@ -1302,7 +1316,120 @@
             document.getElementById("search-input").value = "";
             document.getElementById("filter-station").value = "ALL";
             document.getElementById("filter-priority").value = "ALL";
+            document.getElementById("filter-role").value = "ALL";
             setQuickStatus("ALL");
+        }
+
+        function detectPendingRoles(req) {
+            // Si está cerrado o ejecutado, no tiene pendientes activos por rol
+            if (req.estadoGestion === "Cerrado / Ejecutado") return [];
+
+            const activeText = [
+                req.accionRequerida,
+                req.aprobacionLimcEspecialista,
+                req.radicadoJerarquiaSap,
+                req.estadoGestion,
+                req.observaciones
+            ].join(" ").toLowerCase();
+
+            const approverText = [
+                req.aprobadorCenit,
+                req.aprobacionLimcEspecialista,
+                req.accionRequerida
+            ].join(" ").toLowerCase();
+
+            const roles = new Set();
+
+            if (
+                activeText.includes("pablo santis") ||
+                activeText.includes("especialista mecanico") ||
+                activeText.includes("especialista mecánico") ||
+                activeText.includes("aval mecánico") ||
+                activeText.includes("aval mecanico")
+            ) {
+                roles.add("MECANICO");
+            }
+
+            if (
+                activeText.includes("ericson anaya") ||
+                activeText.includes("especialista electrico") ||
+                activeText.includes("especialista eléctrico") ||
+                activeText.includes("validación eléctrica") ||
+                activeText.includes("validacion electrica")
+            ) {
+                roles.add("ELECTRICO");
+            }
+
+            if (
+                activeText.includes("instrumentacion") ||
+                activeText.includes("instrumentación") ||
+                activeText.includes("actuador") ||
+                activeText.includes("r-ele-001-002")
+            ) {
+                roles.add("INSTRUMENTACION");
+            }
+
+            if (
+                activeText.includes("omar gomez") ||
+                activeText.includes("omar gómez") ||
+                activeText.includes("especialista medicion") ||
+                activeText.includes("especialista medición") ||
+                activeText.includes("medición") ||
+                activeText.includes("medicion")
+            ) {
+                roles.add("MEDICION");
+            }
+
+            if (
+                activeText.includes("cristian abril") ||
+                activeText.includes("junior") ||
+                activeText.includes("prof.confiabilidad.cnt")
+            ) {
+                roles.add("CONF_JR");
+            }
+
+            if (
+                activeText.includes("fabian jimenez") ||
+                activeText.includes("fabián jiménez") ||
+                activeText.includes("seguridad de procesos") ||
+                activeText.includes("hse-fr-425") ||
+                activeText.includes("taller de criticidad") ||
+                activeText.includes("taller criticidad")
+            ) {
+                roles.add("SEG_PROCESOS");
+            }
+
+            const mentionsCenitPending =
+                req.estadoGestion === "En Aprobación Cliente (Cenit)" ||
+                req.estadoGestion === "Bloqueado / Requiere Aclaración" ||
+                activeText.includes("lime") ||
+                activeText.includes("limc") ||
+                activeText.includes("aprobación cenit") ||
+                activeText.includes("aprobacion cenit") ||
+                activeText.includes("aprobación formal") ||
+                activeText.includes("aprobacion formal") ||
+                approverText.includes("juan carlos padilla") ||
+                approverText.includes("andrés montesino") ||
+                approverText.includes("andres montesino") ||
+                approverText.includes("edwin grisales") ||
+                approverText.includes("miguel cerpa");
+
+            if (mentionsCenitPending) {
+                roles.add("LIME_CENIT");
+            }
+
+            if (
+                req.estadoGestion === "En Gestión Jerarquía SAP" ||
+                activeText.includes("jerarquia sap") ||
+                activeText.includes("jerarquía sap") ||
+                activeText.includes("jerarquia.equipos.sap") ||
+                activeText.includes("escalar a jerarquía") ||
+                activeText.includes("escalar a jerarquia")
+            ) {
+                roles.add("JERARQUIA_SAP");
+            }
+
+            return Array.from(roles);
         }
 
         function applyFilters() {
@@ -1310,11 +1437,14 @@
             const stationFilter = document.getElementById("filter-station").value;
             const statusFilter = document.getElementById("filter-status").value;
             const priorityFilter = document.getElementById("filter-priority").value;
+            const roleFilter = document.getElementById("filter-role").value;
 
             filteredRequests = allRequests.filter(req => {
                 const matchesStation = stationFilter === "ALL" || req.estacion.toLowerCase().includes(stationFilter.toLowerCase());
                 const matchesStatus = statusFilter === "ALL" || req.estadoGestion === statusFilter;
                 const matchesPriority = priorityFilter === "ALL" || req.prioridadCriticidad === priorityFilter;
+                const pendingRoles = detectPendingRoles(req);
+                const matchesRole = roleFilter === "ALL" || pendingRoles.includes(roleFilter);
 
                 const searchableText = [
                     req.id, req.codigoReferencia, req.codigoSap, req.tagDenominacion,
@@ -1325,7 +1455,7 @@
                 ].join(" ").toLowerCase();
 
                 const matchesQuery = !query || searchableText.includes(query);
-                return matchesStation && matchesStatus && matchesPriority && matchesQuery;
+                return matchesStation && matchesStatus && matchesPriority && matchesRole && matchesQuery;
             });
 
             renderTable();
