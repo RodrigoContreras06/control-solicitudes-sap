@@ -1324,107 +1324,103 @@
             // Si está cerrado o ejecutado, no tiene pendientes activos por rol
             if (req.estadoGestion === "Cerrado / Ejecutado") return [];
 
-            const activeText = [
+            // Enfocamos el análisis en lo que está realmente pendiente/en espera, evitando menciones históricas en observaciones
+            const pendingScope = [
                 req.accionRequerida,
                 req.aprobacionLimcEspecialista,
                 req.radicadoJerarquiaSap,
-                req.estadoGestion,
-                req.observaciones
+                req.estadoGestion
             ].join(" ").toLowerCase();
 
-            const approverText = [
-                req.aprobadorCenit,
-                req.aprobacionLimcEspecialista,
-                req.accionRequerida
-            ].join(" ").toLowerCase();
+            // Limpiamos cláusulas que indiquen que un rol ya completó su parte
+            const cleanedScope = pendingScope
+                .replace(/(revisado|validado|aprobado|alineado|completado|entregado|cerrado)\s+(por|con)\s+(el\s+)?(especialista\s+(mec[aá]nico|el[eé]ctrico)\s+)?(pablo\s+santis|ericson\s+anaya)/g, "")
+                .replace(/levantamiento\s+fotogr[aá]fico\s+completado[^;.]*/g, "");
+
+            const hasWaitSignal = (text, extraPatterns = []) => {
+                const waitRegex = /(pendiente|por\s+definir|por\s+validar|por\s+revisar|por\s+aprobar|seguimiento|validar|validaci[oó]n|revisi[oó]n|aprobar|aprobaci[oó]n|programar|agendar|escalar|enviar|radicar|solicitar|confirmar|espera|bloquead|aclaraci[oó]n)/i;
+                if (waitRegex.test(text)) return true;
+                return extraPatterns.some(rx => rx.test(text));
+            };
 
             const roles = new Set();
 
+            // 1. Especialista Mecánico (Pablo Santis)
             if (
-                activeText.includes("pablo santis") ||
-                activeText.includes("especialista mecanico") ||
-                activeText.includes("especialista mecánico") ||
-                activeText.includes("aval mecánico") ||
-                activeText.includes("aval mecanico")
+                /(pablo\s+santis|especialista\s+mec[aá]nico|aval\s+mec[aá]nico)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope, [
+                    /validaci[oó]n\s+t[eé]cnica\s+(de\s+)?pablo/i,
+                    /seguimiento\s+a\s+la\s+validaci[oó]n\s+t[eé]cnica/i
+                ])
             ) {
                 roles.add("MECANICO");
             }
 
+            // 2. Especialista Eléctrico (Ericson Anaya)
             if (
-                activeText.includes("ericson anaya") ||
-                activeText.includes("especialista electrico") ||
-                activeText.includes("especialista eléctrico") ||
-                activeText.includes("validación eléctrica") ||
-                activeText.includes("validacion electrica")
+                /(ericson\s+anaya|especialista\s+el[eé]ctrico|validaci[oó]n\s+el[eé]ctrica)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope, [
+                    /validaci[oó]n\s+t[eé]cnica\s+(con\s+)?ericson/i,
+                    /revisi[oó]n\s+t[eé]cnica\s+plantillas/i
+                ])
             ) {
                 roles.add("ELECTRICO");
             }
 
+            // 3. Especialista Instrumentación / Control
             if (
-                activeText.includes("instrumentacion") ||
-                activeText.includes("instrumentación") ||
-                activeText.includes("actuador") ||
-                activeText.includes("r-ele-001-002")
+                /(instrumentaci[oó]n|actuador|r-ele-001-002)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope, [/modificar\s+la\s+rutina/i, /hoja\s+de\s+ruta/i])
             ) {
                 roles.add("INSTRUMENTACION");
             }
 
+            // 4. Especialista Medición (Omar Gómez)
             if (
-                activeText.includes("omar gomez") ||
-                activeText.includes("omar gómez") ||
-                activeText.includes("especialista medicion") ||
-                activeText.includes("especialista medición") ||
-                activeText.includes("medición") ||
-                activeText.includes("medicion")
+                /(omar\s+g[oó]mez|especialista\s+medi[cç]i[oó]n|\bmedi[cç]i[oó]n\b)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope)
             ) {
                 roles.add("MEDICION");
             }
 
+            // 5. Ing. Junior de Confiabilidad (Cristian Abril)
             if (
-                activeText.includes("cristian abril") ||
-                activeText.includes("junior") ||
-                activeText.includes("prof.confiabilidad.cnt")
+                /(cristian\s+abril|junior|prof\.confiabilidad\.cnt\b)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope)
             ) {
                 roles.add("CONF_JR");
             }
 
+            // 6. Seguridad de Procesos — Confipetrol (Fabián Jiménez)
             if (
-                activeText.includes("fabian jimenez") ||
-                activeText.includes("fabián jiménez") ||
-                activeText.includes("seguridad de procesos") ||
-                activeText.includes("hse-fr-425") ||
-                activeText.includes("taller de criticidad") ||
-                activeText.includes("taller criticidad")
+                /(fabi[aá]n\s+jim[eé]nez|seguridad\s+de\s+procesos|hse-fr-425|taller\s+(de\s+)?criticidad)/i.test(cleanedScope) &&
+                hasWaitSignal(cleanedScope, [/diligenciar\s+el\s+formato\s+hse-fr-425/i, /firmar\s+acta/i])
             ) {
                 roles.add("SEG_PROCESOS");
             }
 
-            const mentionsCenitPending =
+            // 7. LIME / Cliente Cenit (espera de aprobación o aclaración formal del cliente)
+            const cenitApproverScope = [
+                req.estadoGestion,
+                req.aprobacionLimcEspecialista,
+                req.accionRequerida
+            ].join(" ").toLowerCase();
+            const isCenitWaitingState =
                 req.estadoGestion === "En Aprobación Cliente (Cenit)" ||
-                req.estadoGestion === "Bloqueado / Requiere Aclaración" ||
-                activeText.includes("lime") ||
-                activeText.includes("limc") ||
-                activeText.includes("aprobación cenit") ||
-                activeText.includes("aprobacion cenit") ||
-                activeText.includes("aprobación formal") ||
-                activeText.includes("aprobacion formal") ||
-                approverText.includes("juan carlos padilla") ||
-                approverText.includes("andrés montesino") ||
-                approverText.includes("andres montesino") ||
-                approverText.includes("edwin grisales") ||
-                approverText.includes("miguel cerpa");
+                req.estadoGestion === "Bloqueado / Requiere Aclaración";
+            const mentionsCenitPending =
+                /(\blime\b|\blimc\b|aprobaci[oó]n\s+(formal\s+)?(de\s+)?cenit|aprobaci[oó]n\s+del\s+lime|juan\s+carlos\s+padilla|andr[eé]s\s+montesino|edwin\s+grisales|miguel\s+cerpa)/i.test(cenitApproverScope);
 
-            if (mentionsCenitPending) {
+            if ((isCenitWaitingState && mentionsCenitPending) || (mentionsCenitPending && hasWaitSignal(cenitApproverScope))) {
                 roles.add("LIME_CENIT");
             }
 
+            // 8. Jerarquía SAP Cenit (espera de radicado o escalamiento efectivo)
+            const sapScope = [req.estadoGestion, req.radicadoJerarquiaSap, req.accionRequerida].join(" ").toLowerCase();
+            const alreadySentToSap = /enviado\s+a\s+jerarqu[ií]a\s+sap|radicado\s+#?\d+/i.test(req.radicadoJerarquiaSap || "");
             if (
                 req.estadoGestion === "En Gestión Jerarquía SAP" ||
-                activeText.includes("jerarquia sap") ||
-                activeText.includes("jerarquía sap") ||
-                activeText.includes("jerarquia.equipos.sap") ||
-                activeText.includes("escalar a jerarquía") ||
-                activeText.includes("escalar a jerarquia")
+                (!alreadySentToSap && /(jerarqu[ií]a\s+sap|jerarquia\.equipos\.sap)/i.test(sapScope) && /(pendiente\s+(env[ií]o|aprobaci[oó]n\s+cenit\s+y\s+posterior\s+env[ií]o|radicar)|escalar\s+a\s+jerarqu[ií]a)/i.test(sapScope))
             ) {
                 roles.add("JERARQUIA_SAP");
             }
