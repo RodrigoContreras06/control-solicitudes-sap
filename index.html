@@ -740,6 +740,20 @@
             return "";
         }
 
+        function parseRoleCodes(rawValue) {
+            const raw = String(rawValue || "").trim();
+            if (!raw) return [];
+            const parts = raw.split(/[,;\n|]+/).map(p => p.trim()).filter(Boolean);
+            const codes = [];
+            parts.forEach(part => {
+                const code = normalizeRoleCode(part);
+                if (code && !codes.includes(code)) {
+                    codes.push(code);
+                }
+            });
+            return codes;
+        }
+
         function setManualRole(reqId, roleCode, event) {
             if (event) event.stopPropagation();
             if (roleCode) {
@@ -1393,10 +1407,10 @@
                 return [manualRoleOverrides[req.id]];
             }
 
-            // Prioridad 2: Columna manual "En_Manos_De" desde Google Sheets
-            const sheetRole = normalizeRoleCode(req.enManosDe);
-            if (sheetRole) {
-                return [sheetRole];
+            // Prioridad 2: Columna manual "En_Manos_De" desde Google Sheets (soporta múltiples separados por coma)
+            const sheetRoles = parseRoleCodes(req.enManosDe);
+            if (sheetRoles.length > 0) {
+                return sheetRoles;
             }
 
             // Sin asignación manual
@@ -1516,11 +1530,18 @@
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             ${getStatusBadgeHTML(req.estadoGestion)}
                             ${req.estadoGestion === "Cerrado / Ejecutado" ? "" : (() => {
-                                const currentRole = detectPendingRoles(req)[0] || "";
+                                const assignedRoles = detectPendingRoles(req);
+                                const currentRole = assignedRoles[0] || "";
+                                const multiBadges = assignedRoles.length > 1
+                                    ? `<div class="mt-1.5 flex flex-wrap gap-1 max-w-[210px]">
+                                        ${getRoleLabels(assignedRoles).map(label => `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-medium text-cyan-200">${escapeHTML(label)}</span>`).join("")}
+                                    </div>`
+                                    : "";
                                 return `<div class="mt-1.5" onclick="event.stopPropagation()">
                                     <select onchange="setManualRole('${escapeHTML(req.id)}', this.value, event)" class="w-full max-w-[190px] px-2 py-1 rounded-lg bg-slate-900 border border-cyan-500/40 text-[11px] text-cyan-200 focus:outline-none focus:border-cyan-400 cursor-pointer">
-                                        ${ROLE_OPTIONS.map(o => `<option value="${o.code}" ${currentRole === o.code ? "selected" : ""}>${o.code ? "En manos de: " + o.label : "Sin asignar (elegir)"}</option>`).join("")}
+                                        ${ROLE_OPTIONS.map(o => `<option value="${o.code}" ${currentRole === o.code ? "selected" : ""}>${o.code ? (assignedRoles.length > 1 ? "Principal: " : "En manos de: ") + o.label : "Sin asignar (elegir)"}</option>`).join("")}
                                     </select>
+                                    ${multiBadges}
                                 </div>`;
                             })()}
                         </td>
