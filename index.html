@@ -303,17 +303,20 @@
                         </select>
                     </div>
                     <div class="sm:col-span-2 lg:col-span-3">
-                        <label for="filter-role" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Pendiente por Profesional / Rol</label>
+                        <label for="filter-role" class="block text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1">Pendiente por Profesional / Rol (En manos de)</label>
                         <select id="filter-role" onchange="applyFilters()" class="w-full px-3 py-2 rounded-xl bg-slate-900/90 border border-slate-700/80 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 transition cursor-pointer">
                             <option value="ALL">Todos los Profesionales / Roles</option>
-                            <option value="MECANICO">Especialista Mecánico (Pablo Santis)</option>
-                            <option value="ELECTRICO">Especialista Eléctrico (Ericson Anaya)</option>
-                            <option value="INSTRUMENTACION">Especialista Instrumentación / Control</option>
-                            <option value="MEDICION">Especialista Medición (Omar Gómez)</option>
-                            <option value="CONF_JR">Ing. Junior de Confiabilidad (Cristian Abril)</option>
-                            <option value="SEG_PROCESOS">Seguridad de Procesos — Confipetrol (Fabián Jiménez)</option>
-                            <option value="LIME_CENIT">LIME / Cliente Cenit (Juan Carlos Padilla / Andrés Montesino / Edwin Grisales / Miguel Cerpa)</option>
-                            <option value="JERARQUIA_SAP">Jerarquía SAP Cenit</option>
+                            <option value="CONF_JR">Jr Confiabilidad</option>
+                            <option value="MECANICO">Esp. Mecánico</option>
+                            <option value="ELECTRICO">Esp. Eléctrico</option>
+                            <option value="INSTRUMENTACION">Esp. Instrumentación</option>
+                            <option value="MEDICION">Esp. Medición</option>
+                            <option value="LIME_CENIT">LIME Estación</option>
+                            <option value="OPERACIONES">Operaciones</option>
+                            <option value="SEG_PROCESOS">Seguridad de Procesos</option>
+                            <option value="JERARQUIA_SAP">Jerarquía</option>
+                            <option value="FINALIZADO">Finalizado</option>
+                            <option value="SIN_ASIGNAR">Sin asignar</option>
                         </select>
                     </div>
                 </div>
@@ -695,6 +698,65 @@
         ];
 
         const STORAGE_KEY_URL = "sap_taxonomy_sheet_csv_url_v1";
+        const STORAGE_KEY_MANUAL_ROLES = "sap_taxonomy_manual_roles_v1";
+        let manualRoleOverrides = {};
+        try {
+            manualRoleOverrides = JSON.parse(localStorage.getItem(STORAGE_KEY_MANUAL_ROLES) || "{}");
+        } catch (e) {
+            manualRoleOverrides = {};
+        }
+
+        const ROLE_OPTIONS = [
+            { code: "", label: "Sin asignar" },
+            { code: "CONF_JR", label: "Jr Confiabilidad" },
+            { code: "MECANICO", label: "Esp. Mecánico" },
+            { code: "ELECTRICO", label: "Esp. Eléctrico" },
+            { code: "INSTRUMENTACION", label: "Esp. Instrumentación" },
+            { code: "MEDICION", label: "Esp. Medición" },
+            { code: "LIME_CENIT", label: "LIME Estación" },
+            { code: "OPERACIONES", label: "Operaciones" },
+            { code: "SEG_PROCESOS", label: "Seguridad de Procesos" },
+            { code: "JERARQUIA_SAP", label: "Jerarquía" },
+            { code: "FINALIZADO", label: "Finalizado" }
+        ];
+
+        function normalizeRoleCode(rawValue) {
+            const v = String(rawValue || "")
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "")
+                .toLowerCase()
+                .trim();
+            if (!v || v === "sin asignar" || v === "ninguno" || v === "n/a") return "";
+            if (v.includes("finaliz")) return "FINALIZADO";
+            if (v.includes("mecan")) return "MECANICO";
+            if (v.includes("electr")) return "ELECTRICO";
+            if (v.includes("instrum") || v.includes("control")) return "INSTRUMENTACION";
+            if (v.includes("medic")) return "MEDICION";
+            if (v.includes("jr") || v.includes("junior") || v.includes("confiab") || v.includes("cristian")) return "CONF_JR";
+            if (v.includes("operac")) return "OPERACIONES";
+            if (v.includes("seg") || v.includes("procesos") || v.includes("fabian") || v.includes("cfp")) return "SEG_PROCESOS";
+            if (v.includes("lime") || v.includes("estacion") || v.includes("cenit") || v.includes("cliente")) return "LIME_CENIT";
+            if (v.includes("jerarqu") || v.includes("sap")) return "JERARQUIA_SAP";
+            return "";
+        }
+
+        function setManualRole(reqId, roleCode, event) {
+            if (event) event.stopPropagation();
+            if (roleCode) {
+                manualRoleOverrides[reqId] = roleCode;
+            } else {
+                delete manualRoleOverrides[reqId];
+            }
+            try {
+                localStorage.setItem(STORAGE_KEY_MANUAL_ROLES, JSON.stringify(manualRoleOverrides));
+            } catch (e) {
+                console.warn("No se pudo guardar en localStorage:", e);
+            }
+            applyFilters();
+            const labelObj = ROLE_OPTIONS.find(o => o.code === roleCode);
+            showToast(`${reqId} asignada a: ${labelObj ? labelObj.label : "Sin asignar"}`, "info");
+        }
+
         let activeSheetUrl = "";
         let allRequests = [];
         let filteredRequests = [];
@@ -931,7 +993,8 @@
                 estatusSap: getColIndex(["estatus_sap", "status_sap", "estado_sap"]),
                 accion: getColIndex(["accion_requerida", "accion", "siguiente_paso", "pendiente"]),
                 obs: getColIndex(["observaciones", "observacion", "comentarios", "detalle"]),
-                dias: getColIndex(["dias_abierto", "dias", "antiguedad"])
+                dias: getColIndex(["dias_abierto", "dias", "antiguedad"]),
+                enManosDe: getColIndex(["en_manos_de", "responsable_actual", "pendiente_por", "asignado_a", "rol_pendiente"])
             };
 
             const requests = [];
@@ -971,6 +1034,7 @@
                     accionRequerida: getVal(idxMap.accion, "Realizar seguimiento con responsables."),
                     observaciones: getVal(idxMap.obs, "Sin observaciones adicionales."),
                     diasAbierto: Math.max(0, diasAbierto),
+                    enManosDe: getVal(idxMap.enManosDe, ""),
                     esEjemplo: false
                 });
             }
@@ -1324,98 +1388,33 @@
             // Si está cerrado o ejecutado, no tiene pendientes activos por rol
             if (req.estadoGestion === "Cerrado / Ejecutado") return [];
 
-            const actionText = String(req.accionRequerida || "").toLowerCase();
-            const approvalText = String(req.aprobacionLimcEspecialista || "").toLowerCase();
-            const sapText = String(req.radicadoJerarquiaSap || "").toLowerCase();
-            const statusText = String(req.estadoGestion || "").toLowerCase();
-
-            // Texto combinado de control/espera (excluyendo observaciones históricas)
-            const pendingScope = `${actionText} ${approvalText} ${sapText} ${statusText}`;
-
-            const roles = new Set();
-
-            // Detectar si el cuello de botella explícito es Seguridad de Procesos / Taller de criticidad
-            const isSegProcesosWait =
-                /(fabi[aá]n\s+jim[eé]nez|seguridad\s+de\s+procesos|hse-fr-425|taller\s+(de\s+)?criticidad|asignaci[oó]n\s+de\s+criticidad)/i.test(pendingScope);
-
-            // 1. Especialista Mecánico (Pablo Santis) — solo si hay espera explícita de su validación/aval
-            const mecExplicitWait =
-                /(validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+|con\s+)?pablo\s+santis|seguimiento\s+a\s+la\s+validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+)?pablo|pendiente\s+(aval|validaci[oó]n|revisi[oó]n)\s+(mec[aá]nic[ao]|pablo\s+santis)|por\s+(validar|revisar|aprobar)\s+.*(mec[aá]nic[ao]|pablo\s+santis))/i.test(pendingScope);
-            const mecAlreadyDone =
-                /(aval\s+mec[aá]nico\s+(listo|aprobado|ok)|revisado\s+y\s+validado\s+t[eé]cnicamente\s+por\s+.*pablo\s+santis)/i.test(pendingScope);
-            if (mecExplicitWait && !mecAlreadyDone) {
-                roles.add("MECANICO");
+            // Prioridad 1: Selección manual hecha en el Dashboard
+            if (manualRoleOverrides[req.id]) {
+                return [manualRoleOverrides[req.id]];
             }
 
-            // 2. Especialista Eléctrico (Ericson Anaya) — solo si hay espera explícita eléctrica
-            const elecExplicitWait =
-                /(validaci[oó]n\s+(t[eé]cnica\s+)?(de\s+|con\s+)?ericson|revisi[oó]n\s+t[eé]cnica\s+(de\s+)?plantillas|pendiente\s+(validaci[oó]n|revisi[oó]n|aprobaci[oó]n)\s+el[eé]ctric[ao]|por\s+(validar|revisar|aprobar)\s+.*(el[eé]ctric[ao]|ericson\s+anaya)|seguimiento\s+a\s+validaci[oó]n\s+el[eé]ctrica)/i.test(pendingScope);
-            const elecAlreadyDone =
-                /(validaci[oó]n\s+el[eé]ctrica\s+(lista|aprobada|ok)|alineado\s+con\s+especialista\s+el[eé]ctrico\s+ericson\s+anaya)/i.test(pendingScope);
-            if (elecExplicitWait && !elecAlreadyDone && !(isSegProcesosWait && !/plantillas|el[eé]ctric/i.test(actionText))) {
-                roles.add("ELECTRICO");
+            // Prioridad 2: Columna manual "En_Manos_De" desde Google Sheets
+            const sheetRole = normalizeRoleCode(req.enManosDe);
+            if (sheetRole) {
+                return [sheetRole];
             }
 
-            // 3. Especialista Instrumentación / Control
-            if (
-                /(pendiente\s+revisi[oó]n\s+t[eé]cnica|modificar\s+(la\s+)?rutina|hoja\s+de\s+ruta\s+r-ele|instrumentaci[oó]n\s+y\s+control|actuador\s+electrohidr[aá]ulico)/i.test(pendingScope)
-            ) {
-                roles.add("INSTRUMENTACION");
-            }
-
-            // 4. Especialista Medición (Omar Gómez)
-            if (
-                /(pendiente\s+.*medi[cç]i[oó]n|validaci[oó]n\s+.*medi[cç]i[oó]n|omar\s+g[oó]mez.*(pendiente|validar|revisar))/i.test(pendingScope)
-            ) {
-                roles.add("MEDICION");
-            }
-
-            // 5. Ing. Junior de Confiabilidad (Cristian Abril)
-            if (
-                /(cristian\s+abril.*(pendiente|validar|revisar|seguimiento)|pendiente\s+.*cristian\s+abril)/i.test(pendingScope)
-            ) {
-                roles.add("CONF_JR");
-            }
-
-            // 6. Seguridad de Procesos — Confipetrol (Fabián Jiménez)
-            if (isSegProcesosWait) {
-                roles.add("SEG_PROCESOS");
-            }
-
-            // 7. LIME / Cliente Cenit (espera de aprobación o aclaración formal del cliente)
-            const cenitApproverScope = `${statusText} ${approvalText} ${actionText}`;
-            const isCenitWaitingState =
-                req.estadoGestion === "En Aprobación Cliente (Cenit)" ||
-                req.estadoGestion === "Bloqueado / Requiere Aclaración";
-            const mentionsCenitPending =
-                /(pendiente\s+(validaci[oó]n\s*\/\s*)?aprobaci[oó]n\s*(formal\s*)?(de\s+|del\s+)?(cenit|lime)|solicitar\s+aprobaci[oó]n\s+(del\s+)?lime|seguimiento\s+a\s+la\s+aprobaci[oó]n\s+(formal\s+)?de\s+.*cenit|confirmar\s+con\s+edwin\s+grisales)/i.test(cenitApproverScope);
-
-            if (isCenitWaitingState || mentionsCenitPending) {
-                roles.add("LIME_CENIT");
-            }
-
-            // 8. Jerarquía SAP Cenit (espera de radicado o escalamiento efectivo)
-            const alreadySentToSap = /^(radicado|enviado|cargado)\s*#?\s*\d+/i.test(sapText.trim());
-            const sapExplicitWait =
-                req.estadoGestion === "En Gestión Jerarquía SAP" ||
-                (!alreadySentToSap && /(escalar\s+a\s+jerarqu[ií]a\s+sap|pendiente\s+(env[ií]o|aprobaci[oó]n\s+cenit\s+y\s+posterior\s+env[ií]o|radicar)\s+.*jerarqu[ií]a\s+sap)/i.test(pendingScope));
-            if (sapExplicitWait) {
-                roles.add("JERARQUIA_SAP");
-            }
-
-            return Array.from(roles);
+            // Sin asignación manual
+            return [];
         }
 
         function getRoleLabels(roleCodes) {
             const map = {
+                CONF_JR: "Jr Confiabilidad",
                 MECANICO: "Esp. Mecánico",
                 ELECTRICO: "Esp. Eléctrico",
-                INSTRUMENTACION: "Instrumentación",
-                MEDICION: "Medición",
-                CONF_JR: "Conf. Junior",
-                SEG_PROCESOS: "Seg. Procesos (CFP)",
-                LIME_CENIT: "LIME / Cenit",
-                JERARQUIA_SAP: "Jerarquía SAP"
+                INSTRUMENTACION: "Esp. Instrumentación",
+                MEDICION: "Esp. Medición",
+                LIME_CENIT: "LIME Estación",
+                OPERACIONES: "Operaciones",
+                SEG_PROCESOS: "Seguridad de Procesos",
+                JERARQUIA_SAP: "Jerarquía",
+                FINALIZADO: "Finalizado"
             };
             return roleCodes.map(c => map[c] || c);
         }
@@ -1432,14 +1431,15 @@
                 const matchesStatus = statusFilter === "ALL" || req.estadoGestion === statusFilter;
                 const matchesPriority = priorityFilter === "ALL" || req.prioridadCriticidad === priorityFilter;
                 const pendingRoles = detectPendingRoles(req);
-                const matchesRole = roleFilter === "ALL" || pendingRoles.includes(roleFilter);
+                const matchesRole = roleFilter === "ALL"
+                    || (roleFilter === "SIN_ASIGNAR" ? pendingRoles.length === 0 : pendingRoles.includes(roleFilter));
 
                 const searchableText = [
                     req.id, req.codigoReferencia, req.codigoSap, req.tagDenominacion,
                     req.estacion, req.tipoSolicitud, req.prioridadCriticidad,
                     req.fechaLimiteVencimiento, req.solicitante, req.aprobadorCenit,
                     req.aprobacionLimcEspecialista, req.radicadoJerarquiaSap,
-                    req.rutaActual, req.rutaDestino
+                    req.rutaActual, req.rutaDestino, req.enManosDe
                 ].join(" ").toLowerCase();
 
                 const matchesQuery = !query || searchableText.includes(query);
@@ -1515,10 +1515,13 @@
                         </td>
                         <td class="py-3.5 px-4 whitespace-nowrap">
                             ${getStatusBadgeHTML(req.estadoGestion)}
-                            ${(() => {
-                                const labels = getRoleLabels(detectPendingRoles(req));
-                                if (!labels.length) return "";
-                                return `<div class="mt-1.5 flex flex-wrap gap-1 max-w-[220px]">${labels.map(l => `<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">Espera: ${escapeHTML(l)}</span>`).join("")}</div>`;
+                            ${req.estadoGestion === "Cerrado / Ejecutado" ? "" : (() => {
+                                const currentRole = detectPendingRoles(req)[0] || "";
+                                return `<div class="mt-1.5" onclick="event.stopPropagation()">
+                                    <select onchange="setManualRole('${escapeHTML(req.id)}', this.value, event)" class="w-full max-w-[190px] px-2 py-1 rounded-lg bg-slate-900 border border-cyan-500/40 text-[11px] text-cyan-200 focus:outline-none focus:border-cyan-400 cursor-pointer">
+                                        ${ROLE_OPTIONS.map(o => `<option value="${o.code}" ${currentRole === o.code ? "selected" : ""}>${o.code ? "En manos de: " + o.label : "Sin asignar (elegir)"}</option>`).join("")}
+                                    </select>
+                                </div>`;
                             })()}
                         </td>
                         <td class="py-3.5 px-4 max-w-[220px]">
